@@ -109,7 +109,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$ScriptVersion = '2.1.0'
+$ScriptVersion = '2.2.0'
 $LargeLimit = 50MB
 $MaxScreenshots = 40
 $BlockedExt = @('.exe', '.dll', '.pdb', '.dmp', '.esm', '.esp', '.esl', '.ba2')

@@ -21,7 +21,7 @@ to the default one on your PC:
 ```
 > powershell -ExecutionPolicy Bypass -File .\Collect-StarfieldTestLogs.ps1 -Note "quest stuck at step 3" -Hours 2 -IncludeSaves
 
-Starfield log collector 2.1.0
+Starfield log collector 2.2.0
 
 Collecting files changed last 2 hours (2026-11-20 13:36)
   ! Crash log found! (1 new log(s) in SFSE\Crashlogs)
@@ -92,7 +92,7 @@ This tool was built with [Claude Code](https://claude.com/claude-code).
 
 ## Quick start
 
-1. Download `sf-log-collector-2.1.0.zip` from the
+1. Download `sf-log-collector-2.2.0.zip` from the
    [releases page](https://github.com/taosecurity/sf-log-collector/releases) and unzip it anywhere.
 2. Play until the problem happens, then **quit Starfield**.
 3. Double-click **`Collect-StarfieldTestLogs.cmd`**. Type a few words about what you were doing (or press Enter),
@@ -171,6 +171,24 @@ Report files over 50 MB are skipped unless you add `-IncludeLarge`. Saves are ne
 saves (`Save<N>_...`; autosaves, quicksaves and exit saves are ignored) of the character in your newest manual
 save, stored as `before-...` and `after-...`. Make one hard save before you test and one after.
 
+**The save your test started from:** the game doesn't record which save you loaded, so add `-StartSave` and the
+collector guesses it: the newest save older than the start of your play session. It takes the session start from
+the first line of `Papyrus.0.log`. Those lines carry a time but no date, so the date is taken from when the file
+was created. The save goes into the zip as `saves\start-<name>`, and `manifest.json` has a `startSave` entry with
+the file and how it was chosen. If you know the save, name it instead with `-StartSaveName` (the file name, with or
+without `.sfs`; it implies `-StartSave`). A run with no `Papyrus.0.log`, no older save or no save of that name
+collects nothing and says why in a warning. Examples from a made-up setup (a session whose `Papyrus.0.log` starts
+at 20:15:03, saves in a folder named `Saves`):
+
+```
+> powershell -ExecutionPolicy Bypass -File .\Collect-StarfieldTestLogs.ps1 -NoPrompt -StartSave
+  Contents: papyrus 2, gameIni 2, pluginsTxt 1, saves 1
+  (zip holds saves\start-Save3_ABCD1234_Test_Outpost_000012.sfs, the newest save from before 20:15)
+
+> powershell -ExecutionPolicy Bypass -File .\Collect-StarfieldTestLogs.ps1 -NoPrompt -StartSaveName Save2_ABCD1234_Test_Outpost_000010
+  (zip holds saves\start-Save2_ABCD1234_Test_Outpost_000010.sfs)
+```
+
 ## Hide your user name (-Redact)
 
 Logs often contain your Windows user name, your computer name and the path of your user folder, for example
@@ -236,6 +254,8 @@ zip with a warning rather than sent unredacted. Without `-Redact`, every file is
 | `-Hours 24` | collect the last 24 hours instead of "since the last run" |
 | `-IncludeSaves` (`-SaveCount 3`) | add the newest save (or three) |
 | `-SavePair` | add the before/after pair of manual saves |
+| `-StartSave` | add the save the test started from (the newest save older than the session's first Papyrus line) as `saves\start-<name>` |
+| `-StartSaveName <name>` | add that save as `saves\start-<name>` instead of guessing (implies `-StartSave`) |
 | `-SavesDir <dir>` | read saves from another folder |
 | `-IncludeLarge` | include report files over 50 MB |
 | `-GamePath <dir>` | the game folder |
@@ -252,6 +272,20 @@ zip with a warning rather than sent unredacted. Without `-Redact`, every file is
 
 The "last run" marker is `Documents\StarfieldLogs\.last-run-<Windows user>` (in `-OutDir`). Delete it to start
 over from 12 hours.
+
+## Known limits
+
+- It collects only; it never reads Starfield while it runs, and it is Windows only.
+- Game Pass keeps saves in a container, not as `.sfs` files: export them first and pass `-SavesDir`.
+- The start save is a guess: the session start comes from `Papyrus.0.log`, whose time stamps have no date, so the
+  date is the file's creation date (a day earlier if that would be after the file's last write). Name the save with
+  `-StartSaveName` when it matters.
+- With `-Redact`, a text file saved as UTF-32 is read as UTF-16, matches none of the redaction rules and ships as it
+  is. No Starfield tool writes UTF-32.
+- With `-Redact`, a UTF-16 log with an odd number of bytes (cut off in the middle of a character) can't be decoded,
+  so it is left out of the zip with a warning rather than redacted.
+- `-Redact` does not hide anything in saves, screenshots, files that don't look like text or file names (see
+  [Hide your user name](#hide-your-user-name--redact)).
 
 ## Troubleshooting
 

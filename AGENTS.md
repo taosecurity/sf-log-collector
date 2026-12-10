@@ -1,7 +1,7 @@
 # AGENTS.md: sf-log-collector for AI assistants
 
 Plain steps for an AI assistant helping someone use sf-log-collector. Every command here was run once on
-sf-log-collector 2.1.0 before release. The [README](README.md) has the full description.
+sf-log-collector 2.2.0 before release. The [README](README.md) has the full description.
 
 ## 1. What it is for
 
@@ -23,13 +23,13 @@ is running.
 
 ## 3. Install
 
-Download `sf-log-collector-2.1.0.zip` from https://github.com/taosecurity/sf-log-collector/releases and check it
+Download `sf-log-collector-2.2.0.zip` from https://github.com/taosecurity/sf-log-collector/releases and check it
 against the `.sha256` file:
 
-    certutil -hashfile sf-log-collector-2.1.0.zip SHA256
+    certutil -hashfile sf-log-collector-2.2.0.zip SHA256
 
-(In PowerShell, `(Get-FileHash sf-log-collector-2.1.0.zip).Hash` prints the same hash in capitals; compare without
-case.) Unpack it anywhere: everything is inside one folder, `sf-log-collector-2.1.0\`, and every command below runs
+(In PowerShell, `(Get-FileHash sf-log-collector-2.2.0.zip).Hash` prints the same hash in capitals; compare without
+case.) Unpack it anywhere: everything is inside one folder, `sf-log-collector-2.2.0\`, and every command below runs
 from there. Keep `Collect-StarfieldTestLogs.cmd` and `Collect-StarfieldTestLogs.ps1` in the same folder.
 
 ## 4. Prove the install works
@@ -38,7 +38,7 @@ The bundled test builds a fake Starfield setup in the temp folder and needs no g
 
     powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\Test-Collector.ps1
 
-It ends with `<N> passed, 0 failed` and exit code 0 (N is 200 on 2.1.0, a little lower if a test prints `skip`;
+It ends with `<N> passed, 0 failed` and exit code 0 (N is 219 on 2.2.0, a little lower if a test prints `skip`;
 what matters is `0 failed`). The test works in a new `%TEMP%\sflc-test-<random>` folder and deletes it at the end;
 it writes nothing else. On a player's PC, a dry run is the quick check (it writes a zip but doesn't move the
 "last run" marker):
@@ -65,6 +65,14 @@ All commands run from the unpacked folder in PowerShell. In `cmd.exe`, pass the 
 
       powershell -NoProfile -ExecutionPolicy Bypass -File .\Collect-StarfieldTestLogs.ps1 -NoPrompt -IncludeSaves
       powershell -NoProfile -ExecutionPolicy Bypass -File .\Collect-StarfieldTestLogs.ps1 -NoPrompt -SavePair
+
+- Include the save the test started from (the game records no "loaded save", so this is a guess: the newest save
+  older than the session's first `Papyrus.0.log` line, whose stamps have no date), or name it. It is stored as
+  `saves\start-<name>` and `manifest.json` has a `startSave` entry with `file` and `how`. The double-click question
+  is `[p/s/y/N]` (`s` = this save):
+
+      powershell -NoProfile -ExecutionPolicy Bypass -File .\Collect-StarfieldTestLogs.ps1 -NoPrompt -StartSave
+      powershell -NoProfile -ExecutionPolicy Bypass -File .\Collect-StarfieldTestLogs.ps1 -NoPrompt -StartSaveName Save2_ABCD1234_Test_Outpost_000010
 
 - Before the player sends the zip to someone else or hands it to you: add `-Redact`, which replaces the Windows
   user folder, user name, computer name and Steam account number in every copied text file with `%USERPROFILE%`,
@@ -140,3 +148,6 @@ file if given; `-Verbose` shows the same lines on screen. The log hides the Wind
 - Windows only.
 - The test script's `-Shell` takes `powershell`, `pwsh` or the full path of `powershell.exe` or `pwsh.exe`; a
   `\\?\` prefix is dropped first, because Windows PowerShell 5.1 can't start when launched through a `\\?\` path.
+- With `-Redact`, a UTF-32 text file ships unredacted (read as UTF-16; no Starfield tool writes UTF-32), and a UTF-16
+  log with an odd byte count is left out of the zip with a warning.
+- The start save is a guess from `Papyrus.0.log` (time stamps without a date); use `-StartSaveName` when it matters.

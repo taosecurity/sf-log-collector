@@ -185,7 +185,7 @@ try {
     }
     Assert (-not ($n | Where-Object { $_ -match '\.(esm|exe|dll)$' })) 'no .esm/.exe/.dll in the zip'
     $m = $z.manifest
-    Assert ($m.tool -match '^Collect-StarfieldTestLogs \d+\.\d+\.\d+$') "manifest tool ($($m.tool))"
+    Assert ($m.tool -eq 'Collect-StarfieldTestLogs 2.2.0') "manifest tool 2.2.0 ($($m.tool))"
     Assert ($m.savePair.character -eq 'ABCD1234') 'save pair picked the newest manual save''s character'
     Assert ($m.mo2.profile -eq 'Test') 'MO2 profile read from ModOrganizer.ini'
     Assert (@($m.listing.dataPlugins | Where-Object { $_.name -eq 'MyMod.esm' }).Count -eq 1) 'Data plugins listed by name'

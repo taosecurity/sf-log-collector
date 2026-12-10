@@ -1,5 +1,28 @@
 # Changelog
 
+## 2.2.0 (unreleased)
+
+### What's new
+
+- New `-StartSave` and `-StartSaveName <name>` options collect the save your test started from, not only the newest one. The game records no "loaded save", so `-StartSave` picks the newest save older than the start of your play session (the first line of `Papyrus.0.log`; its time stamps have no date, so the date comes from the file's creation date). `-StartSaveName` names the save instead and implies `-StartSave`. The save is stored as `saves\start-<name>` and `manifest.json` has a `startSave` entry with the file and how it was chosen. With no `Papyrus.0.log`, no older save or no save of that name, nothing is collected and a warning says why. The double-click question is now `[p/s/y/N]`.
+- The README has a "Known limits" section.
+
+### Example
+
+On a made-up setup whose `Papyrus.0.log` starts at 20:15:03 and has saves from 19:40 and 20:30:
+
+    > powershell -ExecutionPolicy Bypass -File .\Collect-StarfieldTestLogs.ps1 -NoPrompt -StartSave
+
+The zip holds `saves\start-Save3_ABCD1234_Test_Outpost_000012.sfs` (the 19:40 save), and `manifest.json` says `"startSave": {"file": "Save3_ABCD1234_Test_Outpost_000012.sfs", "how": "newest save older than the session start ..."}`.
+
+### Fixes
+
+- A copy that fails partway is removed from the zip's staging folder with or without `-Redact`, so a half-copied file is not zipped (commit 2e62d27).
+- `-IncludeSaves` with `-SavePair` no longer copies the newest save twice (commit 2e62d27).
+- The double-click question about hiding names now says it also hides the Steam account number (commit 2e62d27).
+- `-SaveCount` below 1 is refused with a clear message; `events.txt` has its entry in `manifest.json`; the crash-log warning names each folder it scanned (also MO2's overwrite folder) and counts the same `.txt` and `.log` files the collection takes (commit fb4622b).
+- The release job checks each file's checksum before upload and is safe to rerun (commit fe3e686).
+
 ## 2.1.0 (2026-11-24)
 
 ### What's new
