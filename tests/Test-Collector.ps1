@@ -721,6 +721,30 @@ try {
     $twice = @($z.names | Where-Object { $_ -match '^saves/.*Save2_ABCD1234' })
     Assert ($twice.Count -eq 1 -and $twice[0] -match '^saves/after-') "the newest manual save is in the zip once, as the pair's after save (got $($twice -join ', '))"
 
+    Write-Host 'Test 8i: -SaveCount must be 1 or more; the crash-log warning names its folder and follows the collected file types; events.txt has a manifest entry'
+    $r = Invoke-Collector ($gbase + @('-IncludeSaves', '-SaveCount', '0', '-OutDir', (Join-Path $Root 'out8i0')))
+    Assert ($r.code -ne 0) "-SaveCount 0 is refused (exit code $($r.code))"
+    Assert ($r.text -match 'SaveCount') '-SaveCount 0 names the option in its error'
+
+    New-File 'G2\MyGames\SFSE\Crashlogs\crash-note.txt' 'crash' | Out-Null
+    New-File 'G2\Game\Starfield.exe' 'x' | Out-Null
+    New-File 'G2\Game\Data\SFSE\Plugins\Crashlog_one.txt' 'crash' | Out-Null
+    New-File 'G2\Game\Data\SFSE\Plugins\Crashlog_two.dmp' 'crash' | Out-Null
+    $g2 = @('-NoPrompt', '-Hours', '2', '-MyGamesDir', (Join-Path $Root 'G2\MyGames'), '-PluginsTxtDir', (Join-Path $Root 'G\none'),
+        '-DownloadsDir', (Join-Path $Root 'G\none'), '-ScreenshotDir', (Join-Path $Root 'G\none'), '-GamePath', (Join-Path $Root 'G2\Game'),
+        '-SavesDir', (Join-Path $Root 'Saves'), '-DryRun', '-OutDir', (Join-Path $Root 'out8i'))
+    $r = Invoke-Collector $g2
+    Assert ($r.code -eq 0) "crash-warning run exit code 0 (got $($r.code))"
+    $z = Open-Zip (Join-Path $Root 'out8i')
+    $cw = @($z.manifest.warnings | Where-Object { $_ -match 'Crash log found' })
+    Assert (@($cw | Where-Object { $_ -match 'SFSE\\Crashlogs' }).Count -eq 1) "a .txt crash log in SFSE\Crashlogs is warned about, naming the folder (got $($cw -join ' | '))"
+    $pw = @($cw | Where-Object { $_ -match 'Data\\SFSE\\Plugins' })
+    Assert ($pw.Count -eq 1 -and $pw[0] -match '\(1 new crash log') "the Plugins warning names its folder and counts only the collected types (got $($pw -join ' | '))"
+    if ($z.manifest.counts.events -gt 0) {
+        $ee = @($z.manifest.files | Where-Object { $_.package -eq 'events.txt' })
+        Assert ($ee.Count -eq 1 -and $ee[0].sha256 -match '^[0-9a-f]{64}$' -and $ee[0].size -gt 0) 'events.txt has a manifest entry with its checksum'
+    } else { Write-Host '  (no Starfield events on this PC: the events.txt manifest entry is not exercised)' }
+
     # ---------------- 6: the launcher passes the exit code on
     Write-Host ''
     Write-Host 'Test 6: .cmd launcher'

@@ -78,6 +78,7 @@ param(
     [string]$Note = '',
     [double]$Hours = 0,
     [switch]$IncludeSaves,
+    [ValidateRange(1, [int]::MaxValue)]
     [int]$SaveCount = 1,
     [switch]$SavePair,
     [string]$SavesDir = '',
@@ -996,7 +997,6 @@ try {
 
     # Game-folder reports and plugin INIs
     $backupRx = '(_\d{12}|-\d{8}[a-z]?|\.bak|\.old)'
-    $crashCount = 0
     $sfseFolders = @()
     if ($GamePath) { $sfseFolders += @{ dir = (Join-Path $GamePath 'Data\SFSE'); dest = 'game\Data\SFSE' } }
     if ($mo2) { $sfseFolders += @{ dir = (Join-Path $mo2.overwrite 'SFSE'); dest = 'mo2\overwrite\SFSE' } }
@@ -1006,13 +1006,15 @@ try {
         $plug = Join-Path $sf.dir 'Plugins'
         $counts.pluginReports += Copy-Matching -Folder $plug -Patterns @('*.txt', '*.log') -DestFolder (Join-Path $sf.dest 'Plugins')
         $counts.pluginIni += Copy-Matching -Folder $plug -Patterns @('*.ini', '*.toml', '*.json') -DestFolder (Join-Path $sf.dest 'Plugins') -Always -AlwaysExcept $backupRx
-        $crashCount += @(Get-ChildItem -LiteralPath $plug -Filter 'Crashlog_*' -File -ErrorAction SilentlyContinue |
-                         Where-Object { $_.LastWriteTime -ge $script:Since }).Count
+        # Same file types the collection takes from these folders (*.txt, *.log), and the folder is named.
+        $plugCrash = @(Get-ChildItem -LiteralPath $plug -Filter 'Crashlog_*' -File -ErrorAction SilentlyContinue |
+                       Where-Object { $_.LastWriteTime -ge $script:Since -and $_.Extension -match '^\.(txt|log)$' }).Count
+        if ($plugCrash -gt 0) { Add-Warning "Crash log found! ($plugCrash new crash log(s) in $plug)" }
     }
-    if ($crashCount -gt 0) { Add-Warning "Crash log found! ($crashCount new crash log(s) in Data\SFSE\Plugins)" }
-    $newCrash = @(Get-ChildItem -LiteralPath (Join-Path $MyGamesDir 'SFSE\Crashlogs') -Filter 'crash*.log' -File -ErrorAction SilentlyContinue |
-                  Where-Object { $_.LastWriteTime -ge $script:Since })
-    if ($newCrash.Count -gt 0) { Add-Warning "Crash log found! ($($newCrash.Count) new log(s) in SFSE\Crashlogs)" }
+    $crashDir = Join-Path $MyGamesDir 'SFSE\Crashlogs'
+    $newCrash = @(Get-ChildItem -LiteralPath $crashDir -File -ErrorAction SilentlyContinue |
+                  Where-Object { $_.LastWriteTime -ge $script:Since -and $_.Extension -match '^\.(log|txt)$' })
+    if ($newCrash.Count -gt 0) { Add-Warning "Crash log found! ($($newCrash.Count) new log(s) in $crashDir)" }
 
     # Mod Organizer 2 profile (always)
     $counts.mo2 = 0
@@ -1103,6 +1105,13 @@ try {
             $lines = foreach ($e in $ev) { "==== $($e.TimeCreated.ToString('s'))  $($e.ProviderName)  ID $($e.Id)"; (Hide-Path $e.Message); '' }
             [System.IO.File]::WriteAllLines((Join-Path $script:Stage 'events.txt'), [string[]]$lines)
             $counts.events = $ev.Count
+            $evFile = Get-Item -LiteralPath (Join-Path $script:Stage 'events.txt')
+            $evSha = [System.Security.Cryptography.SHA256]::Create()
+            $evFs = [System.IO.File]::OpenRead($evFile.FullName)
+            try { $evHash = ([System.BitConverter]::ToString($evSha.ComputeHash($evFs)) -replace '-', '').ToLowerInvariant() }
+            finally { $evFs.Dispose(); $evSha.Dispose() }
+            [void]$script:Collected.Add([ordered]@{ package = 'events.txt'; source = 'Windows Application event log'
+                size = $evFile.Length; modified = $evFile.LastWriteTime.ToString('s'); sha256 = $evHash })
             Add-Warning "$($counts.events) Windows event(s) about Starfield (crash or hang) in this window."
         }
     } catch {
