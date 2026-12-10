@@ -745,6 +745,49 @@ try {
         Assert ($ee.Count -eq 1 -and $ee[0].sha256 -match '^[0-9a-f]{64}$' -and $ee[0].size -gt 0) 'events.txt has a manifest entry with its checksum'
     } else { Write-Host '  (no Starfield events on this PC: the events.txt manifest entry is not exercised)' }
 
+    Write-Host ''
+    Write-Host 'Test 8j: -StartSave collects the newest save older than the session start; -StartSaveName names one'
+    $sess = (Get-Date).AddHours(-1)
+    $stamp = $sess.ToString('HH:mm:ss')
+    $p3 = New-File 'G3\MyGames\Logs\Script\Papyrus.0.log' "[$stamp] Papyrus log opened (PC-64)`r`n[$stamp] more"
+    (Get-Item -LiteralPath $p3).CreationTime = $sess
+    foreach ($sv in @(@('SaveA_one.sfs', 3), @('SaveB_two.sfs', 2), @('SaveC_three.sfs', 0.5))) {
+        New-File ('G3\Saves\' + $sv[0]) 'save' $sv[1] | Out-Null
+    }
+    $g3 = @('-NoPrompt', '-Hours', '4', '-MyGamesDir', (Join-Path $Root 'G3\MyGames'), '-PluginsTxtDir', (Join-Path $Root 'G\none'),
+        '-DownloadsDir', (Join-Path $Root 'G\none'), '-ScreenshotDir', (Join-Path $Root 'G\none'), '-GamePath', (Join-Path $Root 'NoGame'),
+        '-SavesDir', (Join-Path $Root 'G3\Saves'), '-DryRun')
+    $out8j = Join-Path $Root 'out8j'
+    $r = Invoke-Collector ($g3 + @('-StartSave', '-OutDir', $out8j))
+    Assert ($r.code -eq 0) "-StartSave exit code 0 (got $($r.code))"
+    $z = Open-Zip $out8j
+    $ss = @($z.names | Where-Object { $_ -match '^saves/' })
+    Assert ($ss.Count -eq 1 -and $ss[0] -eq 'saves/start-SaveB_two.sfs') "the newest save older than the session start is collected as start-<name> (got $($ss -join ', '))"
+    Assert ($z.manifest.startSave.file -eq 'SaveB_two.sfs' -and $z.manifest.startSave.how -match 'older than the session start') 'the manifest says how the start save was chosen'
+
+    $out8k = Join-Path $Root 'out8k'
+    $r = Invoke-Collector ($g3 + @('-StartSaveName', 'SaveA_one', '-OutDir', $out8k))
+    $z = Open-Zip $out8k
+    $ss = @($z.names | Where-Object { $_ -match '^saves/' })
+    Assert ($ss.Count -eq 1 -and $ss[0] -eq 'saves/start-SaveA_one.sfs' -and $z.manifest.startSave.how -match 'StartSaveName') "-StartSaveName picks the named save (got $($ss -join ', '))"
+
+    $out8l = Join-Path $Root 'out8l'
+    $r = Invoke-Collector ($g3 + @('-StartSaveName', 'NoSuchSave', '-OutDir', $out8l))
+    Assert ($r.code -eq 0) "a missing named save is not fatal (exit code $($r.code))"
+    $z = Open-Zip $out8l
+    Assert (@($z.names | Where-Object { $_ -match '^saves/' }).Count -eq 0 -and $null -eq $z.manifest.startSave) 'a missing named save collects nothing'
+    Assert (@($z.manifest.warnings | Where-Object { $_ -match "Start save 'NoSuchSave' not found" }).Count -eq 1) 'a missing named save is warned about'
+
+    # No save older than the session start (move the session back before every save).
+    (Get-Item -LiteralPath $p3).CreationTime = (Get-Date).AddHours(-10)
+    (Get-Item -LiteralPath $p3).LastWriteTime = (Get-Date)
+    New-File 'G3\MyGames\Logs\Script\Papyrus.0.log' "[$((Get-Date).AddHours(-10).ToString('HH:mm:ss'))] Papyrus log opened (PC-64)" | Out-Null
+    (Get-Item -LiteralPath $p3).CreationTime = (Get-Date).AddHours(-10)
+    $out8m = Join-Path $Root 'out8m'
+    $r = Invoke-Collector ($g3 + @('-StartSave', '-OutDir', $out8m))
+    $z = Open-Zip $out8m
+    Assert (@($z.names | Where-Object { $_ -match '^saves/' }).Count -eq 0 -and @($z.manifest.warnings | Where-Object { $_ -match 'No save older than the session start' }).Count -eq 1) 'no older save: nothing collected and a warning'
+
     # ---------------- 6: the launcher passes the exit code on
     Write-Host ''
     Write-Host 'Test 6: .cmd launcher'

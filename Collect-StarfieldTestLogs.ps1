@@ -30,6 +30,13 @@
 .PARAMETER SavePair
     Copy a before/after pair: the two newest manual saves (Save<N>_..., not
     Autosave/Quicksave/Exitsave) of the character in the newest manual save.
+.PARAMETER StartSave
+    Copy the save the test started from, as saves\start-<name>. The game doesn't record
+    which save you loaded, so the collector takes the newest save older than the first
+    line of Papyrus.0.log (the session's start; the manifest says how it was chosen).
+.PARAMETER StartSaveName
+    Copy this save (a file name in the saves folder, with or without .sfs) as the start
+    save instead of guessing. Implies -StartSave.
 .PARAMETER SavesDir
     Saves folder (default Documents\My Games\Starfield\Saves).
 .PARAMETER IncludeLarge
@@ -81,6 +88,8 @@ param(
     [ValidateRange(1, [int]::MaxValue)]
     [int]$SaveCount = 1,
     [switch]$SavePair,
+    [switch]$StartSave,
+    [string]$StartSaveName = '',
     [string]$SavesDir = '',
     [switch]$IncludeLarge,
     [string]$GamePath = '',
@@ -839,9 +848,11 @@ try {
 
     if (-not $NoPrompt) {
         if (-not $Note) { $Note = Read-Answer 'What did you test? (e.g. "new quest, checks 1-12", Enter to skip)' }
-        if (-not $PSBoundParameters.ContainsKey('IncludeSaves') -and -not $PSBoundParameters.ContainsKey('SavePair')) {
-            $ans = Read-Answer 'Include saves? p = before/after pair, y = newest save, Enter = none [p/y/N]'
+        if (-not $PSBoundParameters.ContainsKey('IncludeSaves') -and -not $PSBoundParameters.ContainsKey('SavePair') -and
+            -not $PSBoundParameters.ContainsKey('StartSave') -and -not $PSBoundParameters.ContainsKey('StartSaveName')) {
+            $ans = Read-Answer 'Include saves? p = before/after pair, s = the save the test started from, y = newest save, Enter = none [p/s/y/N]'
             if ($ans -match '^[pP]') { $SavePair = $true }
+            elseif ($ans -match '^[sS]') { $StartSave = $true }
             elseif ($ans -match '^[yY]') { $IncludeSaves = $true }
         }
         if (-not $PSBoundParameters.ContainsKey('Redact')) {
@@ -855,7 +866,8 @@ try {
             }
         }
     }
-    Write-Log "note: $Note; saves: newest=$([bool]$IncludeSaves) pair=$([bool]$SavePair); redact: $([bool]$Redact)"
+    if ($StartSaveName) { $StartSave = $true }
+    Write-Log "note: $Note; saves: newest=$([bool]$IncludeSaves) pair=$([bool]$SavePair) start=$([bool]$StartSave); redact: $([bool]$Redact)"
     if ($Redact) {
         Write-Log 'redact: on; saves, screenshots and files that do not look like text are copied as they are, and zip entry names are not changed'
         foreach ($rn in $script:RedactNotes) { Write-Log $rn }
@@ -1050,7 +1062,7 @@ try {
     # Saves (only when asked). Saves can be big: never skipped for size.
     $counts.saves = 0
     $savePairInfo = $null
-    if ($IncludeSaves -or $SavePair) {
+    if ($IncludeSaves -or $SavePair -or $StartSave) {
         $gpSaves = Join-Path $env:LOCALAPPDATA "Packages\$GamePassPackage\SystemAppData\wgs"
         $haveSfs = @(Get-ChildItem -LiteralPath $SavesDir -Filter '*.sfs' -File -ErrorAction SilentlyContinue).Count -gt 0
         if (-not $haveSfs -and (Test-Path -LiteralPath $gpSaves)) {
@@ -1095,6 +1107,49 @@ try {
             if (Copy-ToPackage -File $s -Dest (Join-Path 'saves' $s.Name) -NoSizeLimit) { $counts.saves++ }
         }
         if ($counts.saves -eq 0 -and $pairTaken.Count -eq 0) { Add-Warning "No save files found in $SavesDir." }
+    }
+
+    # The save the test started from. The game records no "loaded save", so: the one named with
+    # -StartSaveName, else the newest save older than the session's first Papyrus line.
+    $startSaveInfo = $null
+    if ($StartSave) {
+        $sessionStart = $null
+        $pap0f = Get-Item -LiteralPath $pap0 -ErrorAction SilentlyContinue
+        if ($pap0f) {
+            # Papyrus stamps are "[hh:mm:ss]" without a date: take the date from when the file was created.
+            $sessionStart = $pap0f.CreationTime
+            $first = (Get-Content -LiteralPath $pap0f.FullName -TotalCount 1 -ErrorAction SilentlyContinue)
+            if ($first -match '^\uFEFF?\[(\d{2}:\d{2}:\d{2})\]') {
+                $t = [datetime]::ParseExact($Matches[1], 'HH:mm:ss', [System.Globalization.CultureInfo]::InvariantCulture)
+                $cand = $pap0f.CreationTime.Date.Add($t.TimeOfDay)
+                if ($cand -gt $pap0f.LastWriteTime) { $cand = $cand.AddDays(-1) }
+                $sessionStart = $cand
+            }
+        }
+        $startFile = $null
+        $startHow = $null
+        if ($StartSaveName) {
+            $want = $StartSaveName.Trim()
+            if ($want -notmatch '\.sfs$') { $want += '.sfs' }
+            $startFile = Get-ChildItem -LiteralPath $SavesDir -Filter '*.sfs' -File -ErrorAction SilentlyContinue |
+                         Where-Object { $_.Name -ieq $want } | Select-Object -First 1
+            $startHow = 'named with -StartSaveName'
+            if (-not $startFile) { Add-Warning "Start save '$StartSaveName' not found in $SavesDir; no start save collected." }
+        } elseif (-not $sessionStart) {
+            Add-Warning 'No Papyrus.0.log, so the session start is unknown; no start save collected (use -StartSaveName).'
+        } else {
+            $startHow = "newest save older than the session start $($sessionStart.ToString('s')) (first line of Papyrus.0.log)"
+            $startFile = Get-ChildItem -LiteralPath $SavesDir -Filter '*.sfs' -File -ErrorAction SilentlyContinue |
+                         Where-Object { $_.LastWriteTime -lt $sessionStart } |
+                         Sort-Object LastWriteTime -Descending | Select-Object -First 1
+            if (-not $startFile) { Add-Warning "No save older than the session start $($sessionStart.ToString('s')) in $SavesDir; no start save collected (use -StartSaveName)." }
+        }
+        if ($startFile) {
+            if (Copy-ToPackage -File $startFile -Dest (Join-Path 'saves' ('start-' + $startFile.Name)) -NoSizeLimit) {
+                $counts.saves++
+                $startSaveInfo = [ordered]@{ file = $startFile.Name; how = $startHow }
+            }
+        }
     }
     # Windows Application events about Starfield (crashes, hangs)
     $counts.events = 0
@@ -1171,6 +1226,7 @@ try {
         versions  = $versions
         counts    = $counts
         savePair  = $savePairInfo
+        startSave = $startSaveInfo
         warnings  = @($script:Warnings)
         skipped   = @($script:Skipped)
         files     = @($script:Collected)
