@@ -2,6 +2,12 @@
 
 Backfilled on 2026-12-04 from our review notes; each review ran on the date in its heading.
 
+## Release review of 2.2.0 (2026-12-10)
+
+- Two reviews of the 2.2.0 change (everything since v2.1.0): `/code-review high` and `/security-review`, one round each. Both found 0 blocking problems.
+- The code review also listed 7 notes that don't block the release: the start save is a guess taken from the Papyrus log (after a quit to the main menu or a restart it can land too late, now said in the README's Known limits); a partial copy that can't be removed stops the run (intended); the start save isn't checked against the newest or paired save, so it can be copied twice; `-SaveCount N` with `-SavePair` gives N-1 plain saves; the release notes pattern appears twice in the CI file; a rerun of the release job un-drafts the release; and the changelog still said "unreleased" (now dated).
+- The security review found nothing: `-StartSaveName` is matched by name against the files found in the saves folder, so no path from the input reaches the copy, and the release job takes the tag only from the CI tag name.
+
 ## Full-source review of 2.1.0 (2026-12-03)
 
 - Two reviews of the whole source at the released tag: `/code-review high` and `/security-review`. Our review notes call this Round 4. It was the first full-source review of this tool.
