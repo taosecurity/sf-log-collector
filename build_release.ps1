@@ -18,7 +18,7 @@ $ver = $Matches[1]
 if ($Tag -and $Tag -ne "v$ver") { throw "Tag $Tag does not match the script version $ver" }
 
 $changelog = Get-Content -LiteralPath (Join-Path $here 'CHANGELOG.md') -Raw
-$m = [regex]::Match($changelog, "(?ms)^## $([regex]::Escape($ver))\b[^\n]*\n(.*?)(?=^## |\z)")
+$m = [regex]::Match($changelog, "(?ms)^## $([regex]::Escape($ver))\b[^\n]*\n(.*?)(?=^## \d+\.\d+\.\d+|\z)")
 if (-not $m.Success) { throw "CHANGELOG.md has no '## $ver' section" }
 
 $files = @('Collect-StarfieldTestLogs.ps1', 'Collect-StarfieldTestLogs.cmd', 'README.md', 'AGENTS.md',

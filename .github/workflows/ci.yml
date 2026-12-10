@@ -64,12 +64,54 @@ jobs:
       - name: Build the release zip and checksum
         shell: pwsh
         run: ./build_release.ps1 -Tag "$env:GITHUB_REF_NAME"
-      - name: Publish the GitHub release
+      - name: Check the checksums
+        shell: pwsh
+        run: |
+          $sums = @(Get-ChildItem dist -Filter *.sha256)
+          if ($sums.Count -eq 0) { throw 'No .sha256 file in dist' }
+          foreach ($s in $sums) {
+            $parts = (Get-Content -LiteralPath $s.FullName -Raw).Trim() -split '\s+', 2
+            $file = Join-Path dist ($parts[1].TrimStart('*'))
+            $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash
+            if ($actual -ne $parts[0].ToUpperInvariant()) { throw "Checksum mismatch for $file" }
+            "OK $file"
+          }
+      - name: Release notes
+        shell: pwsh
+        run: |
+          # The tag's own section of CHANGELOG.md; only a '## <version number>' heading ends it.
+          $ver = $env:GITHUB_REF_NAME.TrimStart('v')
+          $m = [regex]::Match((Get-Content CHANGELOG.md -Raw), "(?ms)^## $([regex]::Escape($ver))\b[^\n]*\n(.*?)(?=^## \d+\.\d+\.\d+|\z)")
+          if (-not $m.Success -or -not ($m.Groups[1].Value -match '\S')) { throw "CHANGELOG.md has no section for $ver" }
+          [System.IO.File]::WriteAllText((Join-Path $PWD 'build/release-notes.md'), $m.Groups[1].Value.Trim() + "`n")
+          Add-Content -LiteralPath build/release-notes.md -Value "`nCheck each download against its .sha256 file."
+      - name: Publish the GitHub release (safe to rerun, never replaces a file)
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: >
-          gh release create "$env:GITHUB_REF_NAME" (Get-ChildItem dist/*.zip).FullName (Get-ChildItem dist/*.sha256).FullName
-          --title "sf-log-collector $($env:GITHUB_REF_NAME.TrimStart('v'))"
-          --notes-file build/release-notes.md
-          --verify-tag
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $title = "sf-log-collector $($tag.TrimStart('v'))"
+          $files = @(Get-ChildItem dist -File)
+          $out = (gh release view $tag --json assets -q '.assets[].name' 2>&1 | Out-String)
+          if ($LASTEXITCODE -eq 0) {
+            $names = @($out -split "`r?`n" | Where-Object { $_ })
+            $have = @($files | Where-Object { $names -contains $_.Name }).Count
+            $missing = $files.Count - $have
+            if ($missing -gt 0 -and $have -gt 0) {
+              throw "The release has $have of the files and lacks $missing. Fix it by hand; a rerun never replaces a published file."
+            }
+            if ($missing -gt 0) {   # an earlier run made the release, then failed: upload everything, checksums last
+              gh release upload $tag @(($files | Where-Object { $_.Extension -ne '.sha256' }).FullName)
+              if ($LASTEXITCODE -ne 0) { throw 'gh release upload failed' }
+              gh release upload $tag @(($files | Where-Object { $_.Extension -eq '.sha256' }).FullName)
+              if ($LASTEXITCODE -ne 0) { throw 'gh release upload failed' }
+            }
+            gh release edit $tag --title $title --notes-file build/release-notes.md --draft=false
+            if ($LASTEXITCODE -ne 0) { throw 'gh release edit failed' }
+          } elseif ($out -match 'release not found') {
+            gh release create $tag @($files.FullName) --title $title --notes-file build/release-notes.md --verify-tag
+            if ($LASTEXITCODE -ne 0) { throw 'gh release create failed' }
+          } else {
+            throw "gh release view failed: $out"
+          }
