@@ -410,11 +410,11 @@ function Copy-ToPackage {
         return $true
     } catch {
         if ($redactStop) { throw }
-        if ($Redact -and (Test-Path -LiteralPath $target)) {
-            # A copy cut off partway was never redacted: it must not reach the zip.
+        if (Test-Path -LiteralPath $target) {
+            # A copy cut off partway (and with -Redact never redacted) must not reach the zip.
             try { Remove-Item -LiteralPath $target -Force -ErrorAction Stop } catch { }
             if (Test-Path -LiteralPath $target) {
-                throw "Stopped: copying $($File.FullName) failed, and its unredacted partial copy in the staging folder could not be removed. Close the program holding it (often antivirus) and run the collector again."
+                throw "Stopped: copying $($File.FullName) failed, and its partial copy in the staging folder could not be removed. Close the program holding it (often antivirus) and run the collector again."
             }
         }
         Add-Warning "Could not copy $($File.FullName): $($_.Exception.Message) (close the program that has it open, or run as the Windows user who plays)"
@@ -844,7 +844,7 @@ try {
             elseif ($ans -match '^[yY]') { $IncludeSaves = $true }
         }
         if (-not $PSBoundParameters.ContainsKey('Redact')) {
-            $ans = Read-Answer 'Hide your Windows user name, computer name and user folder in the copied files? [y/N]'
+            $ans = Read-Answer 'Hide your Windows user name, computer name, user folder and Steam account number in the copied files? [y/N]'
             if ($ans -match '^[yY]') {
                 $Redact = $true
                 # What was written before the answer gets the same rules.
@@ -1055,14 +1055,7 @@ try {
             Add-Warning 'Game Pass keeps saves in a container, not as .sfs files. Export them first (for example with XGP-save-extractor) and pass -SavesDir.'
         }
     }
-    if ($IncludeSaves) {
-        $saves = @(Get-ChildItem -LiteralPath $SavesDir -Filter '*.sfs' -File -ErrorAction SilentlyContinue |
-                   Sort-Object LastWriteTime -Descending | Select-Object -First $SaveCount)
-        foreach ($s in $saves) {
-            if (Copy-ToPackage -File $s -Dest (Join-Path 'saves' $s.Name) -NoSizeLimit) { $counts.saves++ }
-        }
-        if ($counts.saves -eq 0) { Add-Warning "No save files found in $SavesDir." }
-    }
+    $pairTaken = @{}
     if ($SavePair) {
         # Starfield names saves itself: Save<N>_<character>_<playtime>_<yyyyMMddHHmmss>_...sfs
         $pairRx = '^Save\d+_(.+)_\d{6}_(\d{14})_'
@@ -1084,12 +1077,23 @@ try {
                 $s = $mine[$i].File
                 if (Copy-ToPackage -File $s -Dest (Join-Path 'saves' ("$($roles[$i])-" + $s.Name)) -NoSizeLimit) {
                     $savePairInfo[$roles[$i]] = $s.Name
+                    $pairTaken[$s.Name] = $true
                     $counts.saves++
                 }
             }
         }
     }
 
+    if ($IncludeSaves) {
+        $saves = @(Get-ChildItem -LiteralPath $SavesDir -Filter '*.sfs' -File -ErrorAction SilentlyContinue |
+                   Sort-Object LastWriteTime -Descending | Select-Object -First $SaveCount)
+        # A save the before/after pair already took is not copied a second time.
+        $saves = @($saves | Where-Object { -not $pairTaken.ContainsKey($_.Name) })
+        foreach ($s in $saves) {
+            if (Copy-ToPackage -File $s -Dest (Join-Path 'saves' $s.Name) -NoSizeLimit) { $counts.saves++ }
+        }
+        if ($counts.saves -eq 0 -and $pairTaken.Count -eq 0) { Add-Warning "No save files found in $SavesDir." }
+    }
     # Windows Application events about Starfield (crashes, hangs)
     $counts.events = 0
     try {

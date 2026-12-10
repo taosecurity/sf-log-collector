@@ -690,6 +690,37 @@ try {
     $a = Invoke-Asked "`n"
     Assert ($a.code -eq 0 -and $a.redact -eq $false -and -not ($a.text -match 'Redacted:')) "Enter at the question leaves -Redact off (exit $($a.code), manifest redact $($a.redact))"
 
+    # 8d2: the double-click question names the Steam account number that "y" also hides
+    # Read-Host writes its prompt to the console, not the captured output, so read the question from the script.
+    Assert ((Get-Content -LiteralPath $Collector -Raw) -match "Read-Answer 'Hide your[^']*Steam account number") 'the hide question names the Steam account number'
+
+    # ---------------- 8g: 2.2.0 fixes
+    Write-Host ''
+    Write-Host 'Test 8g: a failed copy is removed without -Redact; -IncludeSaves with -SavePair copies a save once'
+    $gbase = @('-NoPrompt', '-Hours', '2', '-MyGamesDir', (Join-Path $Root 'G\MyGames'), '-PluginsTxtDir', (Join-Path $Root 'G\none'),
+        '-DownloadsDir', (Join-Path $Root 'G\none'), '-ScreenshotDir', (Join-Path $Root 'G\none'), '-GamePath', (Join-Path $Root 'NoGame'),
+        '-SavesDir', (Join-Path $Root 'Saves'), '-DryRun')
+    $big = New-File 'G\MyGames\Logs\Script\Papyrus.0.log' ('a' * 200000)
+    New-File 'G\MyGames\Logs\Script\Papyrus.1.log' 'fine' | Out-Null
+    $lockFs = [System.IO.File]::Open($big, 'Open', 'ReadWrite', 'ReadWrite, Delete')
+    try {
+        $lockFs.Lock(150000, 1000)
+        $out8g = Join-Path $Root 'out8g'
+        $r = Invoke-Collector ($gbase + @('-OutDir', $out8g))
+    } finally { $lockFs.Unlock(150000, 1000); $lockFs.Dispose() }
+    Assert ($r.text -match 'Could not copy') 'the locked log is reported as not copied'
+    $z = Open-Zip $out8g
+    Assert (-not ($z.names -contains 'docs/Logs/Script/Papyrus.0.log')) 'without -Redact the cut-off copy is not in the zip'
+    Assert ($z.names -contains 'docs/Logs/Script/Papyrus.1.log') 'the other log is still collected'
+
+    (Get-Item -LiteralPath (Join-Path $Root 'Saves\Save2_ABCD1234_000203_20261119110000_1_2.sfs')).LastWriteTime = (Get-Date).AddMinutes(1)
+    $out8h = Join-Path $Root 'out8h'
+    $r = Invoke-Collector ($gbase + @('-IncludeSaves', '-SavePair', '-OutDir', $out8h))
+    Assert ($r.code -eq 0) "-IncludeSaves with -SavePair exit code 0 (got $($r.code))"
+    $z = Open-Zip $out8h
+    $twice = @($z.names | Where-Object { $_ -match '^saves/.*Save2_ABCD1234' })
+    Assert ($twice.Count -eq 1 -and $twice[0] -match '^saves/after-') "the newest manual save is in the zip once, as the pair's after save (got $($twice -join ', '))"
+
     # ---------------- 6: the launcher passes the exit code on
     Write-Host ''
     Write-Host 'Test 6: .cmd launcher'
