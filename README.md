@@ -279,7 +279,8 @@ over from 12 hours.
 - Game Pass keeps saves in a container, not as `.sfs` files: export them first and pass `-SavesDir`.
 - The start save is a guess: the session start comes from `Papyrus.0.log`, whose time stamps have no date, so the
   date is the file's creation date (a day earlier if that would be after the file's last write). Name the save with
-  `-StartSaveName` when it matters.
+  `-StartSaveName` when it matters. If you quit to the main menu, or the game restarted, after the test, the newest
+  `Papyrus.0.log` is a later session than the one you played, so the guess lands too late: use `-StartSaveName`.
 - With `-Redact`, a text file saved as UTF-32 is read as UTF-16, matches none of the redaction rules and ships as it
   is. No Starfield tool writes UTF-32.
 - With `-Redact`, a UTF-16 log with an odd number of bytes (cut off in the middle of a character) can't be decoded,
